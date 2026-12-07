@@ -41,14 +41,30 @@ function textOf({ title, text, url }) {
 
 // Each handler: `matches(shared)` and `run(shared)` -> status message.
 // To support a new kind of content, add a handler before the clipboard fallback.
-// International format only: leading "+" or "00", then 8-15 digits (E.164), separators " -().".
-const PHONE_RE = /^(\+|00)[\d\s().-]+$/;
+// Each rule turns shared text into WhatsApp digits (country code, no "+"), or null.
+// To support another country's local format, add a rule here.
+const phoneRules = [
+  // International: leading "+" or "00", 8-15 digits (E.164).
+  (v) => {
+    if (!/^(\+|00)[\d\s().-]+$/.test(v)) return null;
+    const digits = v.replace(/\D/g, '').replace(/^00/, '');
+    return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  },
+  // Israeli mobile: 05X-XXXXXXX -> 972 5X XXXXXXX.
+  (v) => {
+    const digits = v.replace(/[\s.-]/g, '');
+    return /^05\d{8}$/.test(digits) ? '972' + digits.slice(1) : null;
+  },
+];
 
 function phoneDigits(shared) {
+  if (shared.file) return null;
   const value = textOf(shared.meta).trim();
-  if (shared.file || !PHONE_RE.test(value)) return null;
-  const digits = value.replace(/\D/g, '').replace(/^00/, '');
-  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  for (const rule of phoneRules) {
+    const digits = rule(value);
+    if (digits) return digits;
+  }
+  return null;
 }
 
 // Phone numbers are ambiguous (copy or message?), so the user picks with a tap.
