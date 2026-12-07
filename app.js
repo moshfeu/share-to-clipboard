@@ -38,22 +38,52 @@ function textOf({ title, text, url }) {
   return parts.join('\n');
 }
 
-async function copy(shared) {
-  if (shared.file && shared.file.type.startsWith('image/')) {
-    const png = await toPng(shared.file);
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-    return 'Image copied ✓';
-  }
-  await navigator.clipboard.writeText(textOf(shared.meta));
-  return 'Copied ✓';
+// Each handler: `matches(shared)` and `run(shared)` -> status message.
+// To support a new kind of content, add a handler before the clipboard fallback.
+const PHONE_RE = /^\+?[\d\s().-]{7,20}$/;
+
+function phoneDigits(shared) {
+  const value = textOf(shared.meta).trim();
+  if (shared.file || !PHONE_RE.test(value)) return null;
+  const digits = value.replace(/\D/g, '').replace(/^00/, '');
+  return digits.length >= 7 ? digits : null;
 }
 
-async function finish(msg) {
-  statusEl.textContent = msg;
-  copyBtn.hidden = true;
+const whatsappHandler = {
+  matches: (shared) => phoneDigits(shared) !== null,
+  async run(shared) {
+    const url = `whatsapp://send?phone=${phoneDigits(shared)}`;
+    // Custom schemes often need a tap when launched from a share; keep a button as fallback.
+    copyBtn.textContent = 'Open in WhatsApp';
+    copyBtn.hidden = false;
+    copyBtn.onclick = () => { location.href = url; };
+    location.href = url;
+    return { message: 'Opening WhatsApp…', keepButton: true };
+  },
+};
+
+const clipboardHandler = {
+  matches: () => true,
+  async run(shared) {
+    if (shared.file && shared.file.type.startsWith('image/')) {
+      const png = await toPng(shared.file);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      return { message: 'Image copied ✓' };
+    }
+    await navigator.clipboard.writeText(textOf(shared.meta));
+    return { message: 'Copied ✓' };
+  },
+};
+
+const handlers = [whatsappHandler, clipboardHandler];
+const copy = (shared) => handlers.find((h) => h.matches(shared)).run(shared);
+
+async function finish({ message, keepButton }) {
+  statusEl.textContent = message;
+  if (!keepButton) copyBtn.hidden = true;
   await clearShared();
   // Only works if the browser allows it (script-opened windows); otherwise the ✓ screen stays.
-  setTimeout(() => window.close(), 600);
+  if (!keepButton) setTimeout(() => window.close(), 600);
 }
 
 async function main() {
