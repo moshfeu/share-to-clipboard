@@ -40,25 +40,28 @@ function textOf({ title, text, url }) {
 
 // Each handler: `matches(shared)` and `run(shared)` -> status message.
 // To support a new kind of content, add a handler before the clipboard fallback.
-const PHONE_RE = /^\+?[\d\s().-]{7,20}$/;
+// International format only: leading "+" or "00", then 8-15 digits (E.164), separators " -().".
+const PHONE_RE = /^(\+|00)[\d\s().-]+$/;
 
 function phoneDigits(shared) {
   const value = textOf(shared.meta).trim();
   if (shared.file || !PHONE_RE.test(value)) return null;
   const digits = value.replace(/\D/g, '').replace(/^00/, '');
-  return digits.length >= 7 ? digits : null;
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
 }
 
 const whatsappHandler = {
   matches: (shared) => phoneDigits(shared) !== null,
   async run(shared) {
-    const url = `whatsapp://send?phone=${phoneDigits(shared)}`;
-    // Custom schemes often need a tap when launched from a share; keep a button as fallback.
+    // Universal link: opens the app, or WhatsApp Web if it isn't installed.
+    const url = `https://wa.me/${phoneDigits(shared)}`;
+    // Best effort: keep the number on the clipboard too.
+    await navigator.clipboard.writeText(textOf(shared.meta)).catch(() => {});
     copyBtn.textContent = 'Open in WhatsApp';
     copyBtn.hidden = false;
     copyBtn.onclick = () => { location.href = url; };
     location.href = url;
-    return { message: 'Opening WhatsApp…', keepButton: true };
+    return { message: 'Number copied. Tap below if WhatsApp did not open.', keepButton: true };
   },
 };
 
@@ -81,7 +84,7 @@ const copy = (shared) => handlers.find((h) => h.matches(shared)).run(shared);
 async function finish({ message, keepButton }) {
   statusEl.textContent = message;
   if (!keepButton) copyBtn.hidden = true;
-  await clearShared();
+  if (!keepButton) await clearShared();
   // Only works if the browser allows it (script-opened windows); otherwise the ✓ screen stays.
   if (!keepButton) setTimeout(() => window.close(), 600);
 }
