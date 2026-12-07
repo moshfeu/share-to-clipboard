@@ -4,6 +4,8 @@ const copyBtn = $('copy');
 const whatsappBtn = $('whatsapp');
 const preview = $('preview');
 
+$('version').textContent = `v${APP_VERSION}`;
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 
 async function loadShared() {

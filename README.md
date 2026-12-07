@@ -21,5 +21,8 @@ If the shared text is only a phone number in international format (starts with `
 - `window.close()` is only honoured for script-opened windows, so the app usually can't close itself; it shows "Copied ✓" and you swipe/back out.
 - Only text, URLs and images can be copied (not arbitrary files).
 
+## Versioning
+The served version is shown at the bottom of the page. It lives in `version.js` (`APP_VERSION`) and **must be bumped with every change that ships** (semver: patch for fixes, minor for features). The service worker's cache name follows it.
+
 ## Develop
 `python3 -m http.server 8099` and open http://localhost:8099 (service workers work on localhost).
