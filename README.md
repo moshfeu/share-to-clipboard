@@ -7,6 +7,9 @@ A tiny PWA that appears in your device's **Share with…** menu. Share text, a l
 2. Open it in Chrome on Android and **install** it (menu → *Install app*).
 3. In any app, Share → **Share to Clipboard**.
 
+## Phone numbers
+If the shared text is only a phone number in international format (starts with `+` or `00`, 8–15 digits) or an Israeli mobile number (`05X-XXXXXXX`), you get two buttons: **Copy** or **Open in WhatsApp** (`https://wa.me/<digits>`, which opens the app or WhatsApp Web). Anything else is copied automatically.
+
 ## How it works
 - `manifest.webmanifest` declares a `share_target` (POST, multipart).
 - `sw.js` intercepts the POST, stashes the data in the Cache API and redirects to `./?shared=1`.

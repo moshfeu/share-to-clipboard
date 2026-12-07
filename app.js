@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
 const copyBtn = $('copy');
+const whatsappBtn = $('whatsapp');
 const preview = $('preview');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
@@ -38,22 +39,70 @@ function textOf({ title, text, url }) {
   return parts.join('\n');
 }
 
-async function copy(shared) {
-  if (shared.file && shared.file.type.startsWith('image/')) {
-    const png = await toPng(shared.file);
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-    return 'Image copied ✓';
+// Each handler: `matches(shared)` and `run(shared)` -> status message.
+// To support a new kind of content, add a handler before the clipboard fallback.
+// Each rule turns shared text into WhatsApp digits (country code, no "+"), or null.
+// To support another country's local format, add a rule here.
+const phoneRules = [
+  // International: leading "+" or "00", 8-15 digits (E.164).
+  (v) => {
+    if (!/^(\+|00)[\d\s().-]+$/.test(v)) return null;
+    const digits = v.replace(/\D/g, '').replace(/^00/, '');
+    return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  },
+  // Israeli mobile: 05X-XXXXXXX -> 972 5X XXXXXXX.
+  (v) => {
+    const digits = v.replace(/[\s.-]/g, '');
+    return /^05\d{8}$/.test(digits) ? '972' + digits.slice(1) : null;
+  },
+];
+
+function phoneDigits(shared) {
+  if (shared.file) return null;
+  const value = textOf(shared.meta).trim();
+  for (const rule of phoneRules) {
+    const digits = rule(value);
+    if (digits) return digits;
   }
-  await navigator.clipboard.writeText(textOf(shared.meta));
-  return 'Copied ✓';
+  return null;
 }
 
-async function finish(msg) {
-  statusEl.textContent = msg;
+// Phone numbers are ambiguous (copy or message?), so the user picks with a tap.
+const whatsappAction = {
+  // Universal link: opens the app, or WhatsApp Web if it isn't installed.
+  open: (shared) => { location.href = `https://wa.me/${phoneDigits(shared)}`; },
+};
+
+const clipboardHandler = {
+  matches: () => true,
+  async run(shared) {
+    if (shared.file && shared.file.type.startsWith('image/')) {
+      const png = await toPng(shared.file);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      return { message: 'Image copied ✓' };
+    }
+    await navigator.clipboard.writeText(textOf(shared.meta));
+    return { message: 'Copied ✓' };
+  },
+};
+
+const copy = (shared) => clipboardHandler.run(shared);
+
+async function finish({ message }) {
+  statusEl.textContent = message;
   copyBtn.hidden = true;
+  whatsappBtn.hidden = true;
   await clearShared();
   // Only works if the browser allows it (script-opened windows); otherwise the ✓ screen stays.
   setTimeout(() => window.close(), 600);
+}
+
+function showCopyButton(shared) {
+  copyBtn.hidden = false;
+  copyBtn.onclick = async () => {
+    try { await finish(await copy(shared)); }
+    catch (e) { statusEl.textContent = 'Copy failed: ' + e.message; }
+  };
 }
 
 async function main() {
@@ -66,15 +115,17 @@ async function main() {
     preview.hidden = false;
   }
   statusEl.textContent = shared.file ? 'Shared image' : textOf(shared.meta) || 'Nothing to copy.';
+  if (phoneDigits(shared)) {
+    showCopyButton(shared);
+    whatsappBtn.hidden = false;
+    whatsappBtn.onclick = () => whatsappAction.open(shared);
+    return;
+  }
   try {
     await finish(await copy(shared));
   } catch (err) {
     // Browser blocked the write without a user gesture: ask for one tap.
-    copyBtn.hidden = false;
-    copyBtn.onclick = async () => {
-      try { await finish(await copy(shared)); }
-      catch (e) { statusEl.textContent = 'Copy failed: ' + e.message; }
-    };
+    showCopyButton(shared);
   }
 }
 
