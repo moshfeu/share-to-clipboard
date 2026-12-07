@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
 const copyBtn = $('copy');
+const whatsappBtn = $('whatsapp');
 const preview = $('preview');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
@@ -50,19 +51,10 @@ function phoneDigits(shared) {
   return digits.length >= 8 && digits.length <= 15 ? digits : null;
 }
 
-const whatsappHandler = {
-  matches: (shared) => phoneDigits(shared) !== null,
-  async run(shared) {
-    // Universal link: opens the app, or WhatsApp Web if it isn't installed.
-    const url = `https://wa.me/${phoneDigits(shared)}`;
-    // Best effort: keep the number on the clipboard too.
-    await navigator.clipboard.writeText(textOf(shared.meta)).catch(() => {});
-    copyBtn.textContent = 'Open in WhatsApp';
-    copyBtn.hidden = false;
-    copyBtn.onclick = () => { location.href = url; };
-    location.href = url;
-    return { message: 'Number copied. Tap below if WhatsApp did not open.', keepButton: true };
-  },
+// Phone numbers are ambiguous (copy or message?), so the user picks with a tap.
+const whatsappAction = {
+  // Universal link: opens the app, or WhatsApp Web if it isn't installed.
+  open: (shared) => { location.href = `https://wa.me/${phoneDigits(shared)}`; },
 };
 
 const clipboardHandler = {
@@ -78,15 +70,23 @@ const clipboardHandler = {
   },
 };
 
-const handlers = [whatsappHandler, clipboardHandler];
-const copy = (shared) => handlers.find((h) => h.matches(shared)).run(shared);
+const copy = (shared) => clipboardHandler.run(shared);
 
-async function finish({ message, keepButton }) {
+async function finish({ message }) {
   statusEl.textContent = message;
-  if (!keepButton) copyBtn.hidden = true;
-  if (!keepButton) await clearShared();
+  copyBtn.hidden = true;
+  whatsappBtn.hidden = true;
+  await clearShared();
   // Only works if the browser allows it (script-opened windows); otherwise the ✓ screen stays.
-  if (!keepButton) setTimeout(() => window.close(), 600);
+  setTimeout(() => window.close(), 600);
+}
+
+function showCopyButton(shared) {
+  copyBtn.hidden = false;
+  copyBtn.onclick = async () => {
+    try { await finish(await copy(shared)); }
+    catch (e) { statusEl.textContent = 'Copy failed: ' + e.message; }
+  };
 }
 
 async function main() {
@@ -99,15 +99,17 @@ async function main() {
     preview.hidden = false;
   }
   statusEl.textContent = shared.file ? 'Shared image' : textOf(shared.meta) || 'Nothing to copy.';
+  if (phoneDigits(shared)) {
+    showCopyButton(shared);
+    whatsappBtn.hidden = false;
+    whatsappBtn.onclick = () => whatsappAction.open(shared);
+    return;
+  }
   try {
     await finish(await copy(shared));
   } catch (err) {
     // Browser blocked the write without a user gesture: ask for one tap.
-    copyBtn.hidden = false;
-    copyBtn.onclick = async () => {
-      try { await finish(await copy(shared)); }
-      catch (e) { statusEl.textContent = 'Copy failed: ' + e.message; }
-    };
+    showCopyButton(shared);
   }
 }
 
