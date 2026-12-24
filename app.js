@@ -35,10 +35,16 @@ async function toPng(blob) {
   return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PNG conversion failed'))), 'image/png'));
 }
 
+// A "tel:" link is just a phone number: returns the number, or any other value unchanged.
+function unwrapTelLink(value) {
+  const link = value.trim().replace(/%20/g, ' ').match(/^tel:([+\d\s().-]+)$/i);
+  return link ? link[1] : value;
+}
+
 function textOf({ title, text, url }) {
   const parts = [text, url].filter(Boolean);
   if (!parts.length && title) parts.push(title);
-  return parts.join('\n');
+  return unwrapTelLink(parts.join('\n'));
 }
 
 // Each handler: `matches(shared)` and `run(shared)` -> status message.
